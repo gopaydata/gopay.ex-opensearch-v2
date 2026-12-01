@@ -16,3 +16,8 @@ __pycache__/
 # Test files
 /src/component - jedno ID.py
 /src/component - batch ID.py
+/src/component - vývoj.py
+/src/component - vývoj - paralelní.py
+
+/scripts/run_batches.bat
+/scripts/run_batches.py

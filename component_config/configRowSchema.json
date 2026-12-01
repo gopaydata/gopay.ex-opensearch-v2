@@ -36,13 +36,178 @@
             "type": "integer",
             "default": 1000,
             "propertyOrder": 220
-},
+        },
         "time_window_minutes": {
             "title": "Time Window (Minutes)",
             "description": "Specifies the default time window in minutes for generated range query if custom query is not provided.",
             "type": "integer",
             "default": 5,
             "propertyOrder": 250
+        },
+        "daily_counts": {
+            "title": "Daily Document Counts",
+            "description": "Optionally create a second table containing document counts grouped by calendar day.",
+            "type": "object",
+            "propertyOrder": 300,
+            "options": {
+                "collapsed": false
+            },
+            "properties": {
+                "enabled": {
+                    "title": "Create Daily Count Table",
+                    "description": "Create an additional output table with document counts grouped by day.",
+                    "type": "boolean",
+                    "format": "checkbox",
+                    "default": false,
+                    "propertyOrder": 10
+                },
+                "days": {
+                    "title": "Number of Days",
+                    "description": "Number of completed calendar days to include.",
+                    "type": "integer",
+                    "default": 30,
+                    "minimum": 1,
+                    "maximum": 365,
+                    "propertyOrder": 20
+                },
+                "storage_table": {
+                    "title": "Daily Count Output Table",
+                    "description": "Name of the output table containing daily document counts. Default name: ex-opensearch-daily-count",
+                    "type": "string",
+                    "default": "ex-opensearch-daily-count",
+                    "minLength": 1,
+                    "propertyOrder": 30
+                },
+                "timestamp_field": {
+                    "title": "Timestamp Field",
+                    "description": "Date field used for grouping by day. Default: @timestamp",
+                    "type": "string",
+                    "default": "@timestamp",
+                    "propertyOrder": 40
+                },
+                "time_zone": {
+                    "title": "Time Zone",
+                    "description": "Time zone used to define calendar days. Default: Europe/Prague",
+                    "type": "string",
+                    "default": "Europe/Prague",
+                    "propertyOrder": 50
+                },
+                "include_current_day": {
+                    "title": "Include Current Day",
+                    "description": "Include today's (incomplete) day in the counts. Default: false",
+                    "type": "boolean",
+                    "format": "checkbox",
+                    "default": false,
+                    "propertyOrder": 60
+                },
+                "fail_on_incomplete_result": {
+                    "title": "Fail on Incomplete Result",
+                    "description": "Fail the job when the count query times out or a shard fails, so that partial counts are never stored. Default: true",
+                    "type": "boolean",
+                    "format": "checkbox",
+                    "default": true,
+                    "propertyOrder": 70
+                }
+            }
+        },
+        "parallel": {
+            "title": "Parallel Extraction (optional)",
+            "description": "Download the time range defined in the query in several parallel processes. Faster for large ranges. Requires an absolute range filter on <code>@timestamp</code> in the query (e.g. <code>gte</code> 2026-10-01T00:00:00, <code>lt</code> 2026-10-06T00:00:00). With <b>Worker Processes = 1</b> the component works exactly as before. The output is still one table with the same structure.",
+            "type": "object",
+            "propertyOrder": 350,
+            "options": {
+                "collapsed": true
+            },
+            "properties": {
+                "workers": {
+                    "title": "Worker Processes",
+                    "description": "Number of parallel download processes. 1 = parallel extraction disabled (default, original behaviour). Recommended 2–4 in Keboola; each process holds one page of documents in memory.",
+                    "type": "integer",
+                    "default": 1,
+                    "minimum": 1,
+                    "maximum": 16,
+                    "propertyOrder": 10
+                },
+                "window_minutes": {
+                    "title": "Time Window per Task (minutes)",
+                    "description": "The range is split into windows of this length; each process downloads whole windows. Smaller windows = better load balancing. Default: 60",
+                    "type": "integer",
+                    "default": 60,
+                    "minimum": 1,
+                    "propertyOrder": 20
+                },
+                "verify_counts": {
+                    "title": "Verify Document Counts",
+                    "description": "After each window, compare the number of downloaded documents with the exact count in OpenSearch (same filter). Default: true",
+                    "type": "boolean",
+                    "format": "checkbox",
+                    "default": true,
+                    "propertyOrder": 30
+                },
+                "fail_on_count_mismatch": {
+                    "title": "Fail on Count Mismatch",
+                    "description": "Fail the job if any window does not match the OpenSearch count, so incomplete data are not loaded as a successful run. Default: true",
+                    "type": "boolean",
+                    "format": "checkbox",
+                    "default": true,
+                    "propertyOrder": 40
+                },
+                "on_new_columns": {
+                    "title": "New Columns During Extraction",
+                    "description": "Output columns are determined before the download (state file, Fixed Columns, sample of documents). If a document contains a column not known in advance: <b>fail</b> = the job fails and the column is saved to the state, so the next run includes it; <b>ignore</b> = the column is skipped with a warning. Default: fail",
+                    "type": "string",
+                    "enum": [
+                        "fail",
+                        "ignore"
+                    ],
+                    "default": "fail",
+                    "options": {
+                        "enum_titles": [
+                            "Fail (recommended)",
+                            "Ignore with warning"
+                        ]
+                    },
+                    "propertyOrder": 50
+                },
+                "columns": {
+                    "title": "Fixed Columns (optional)",
+                    "description": "Optional list of output columns known in advance (flattened names, e.g. <code>http.response.status_code</code>). Added to the columns from the state file and the sample.",
+                    "type": "array",
+                    "format": "select",
+                    "items": {
+                        "type": "string"
+                    },
+                    "options": {
+                        "tags": true
+                    },
+                    "uniqueItems": true,
+                    "propertyOrder": 60
+                },
+                "sample_size": {
+                    "title": "Column Sample Size",
+                    "description": "Number of documents read before the download to determine output columns. Default: 1000",
+                    "type": "integer",
+                    "default": 1000,
+                    "minimum": 0,
+                    "propertyOrder": 70
+                },
+                "timeout_seconds": {
+                    "title": "Request Timeout (seconds)",
+                    "description": "HTTP timeout for the parallel processes. Default: 30",
+                    "type": "integer",
+                    "default": 30,
+                    "minimum": 1,
+                    "propertyOrder": 80
+                },
+                "http_compress": {
+                    "title": "HTTP Compression",
+                    "description": "Compress responses from OpenSearch (faster over slow networks / SSH). Default: false",
+                    "type": "boolean",
+                    "format": "checkbox",
+                    "default": false,
+                    "propertyOrder": 90
+                }
+            }
         },
         "storage_table": {
             "title": "Output Table Name",
@@ -72,7 +237,7 @@
             "default": true,
             "propertyOrder": 600,
             "options": {
-                "enum_titles":[
+                "enum_titles": [
                     "Incremental Load",
                     "Full Load"
                 ]

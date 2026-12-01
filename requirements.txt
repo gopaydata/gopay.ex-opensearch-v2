@@ -1,4 +1,4 @@
-keboola.component==1.4.3
+keboola.component>=1.11.0
 keboola.csvwriter
 keboola.json-to-csv
 elasticsearch==8.16.0

@@ -1,2 +1,1 @@
-
-OpenSearch is a search engine based on the Lucene library. It provides a distributed, multitenant-capable full-text search engine with an HTTP web interface and schema-free JSON documents.
+Downloads documents from OpenSearch indexes to Keboola Storage, with optional parallel extraction, document count verification and a daily document count table.

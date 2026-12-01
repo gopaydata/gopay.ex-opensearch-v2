@@ -222,6 +222,100 @@ def _parse_dt(value):
     return datetime.fromisoformat(str(value).replace("Z", "")[:19])
 
 
+_DATE_MATH_RE = None
+
+
+def resolve_date_math(value, tz_name=None, now_utc=None):
+    """
+    Převede relativní datum ve formátu OpenSearch date math na pevné datum (bez zóny, v čase tz_name).
+    Podporuje: now, now-25h, now+1d, now-1d/d, now/h, kombinace (now-1d-6h/h).
+    Jednotky: y, M, w, d, h, H, m, s. Zaokrouhlení /X zaokrouhluje dolů (pro gte/lt i lte se chová jako
+    začátek jednotky – stejně jako u gte; u lte je proto vhodnější použít lt).
+    Hodnota, která nezačíná 'now', se vrátí beze změny.
+    """
+    import re
+    from datetime import timedelta, timezone
+    global _DATE_MATH_RE
+    if not isinstance(value, str) or not value.strip().lower().startswith("now"):
+        return value
+    if _DATE_MATH_RE is None:
+        _DATE_MATH_RE = re.compile(r"([+-])(\d+)([yMwdhHms])|/([yMwdhHms])")
+    expr = value.strip()[3:]
+    tz = timezone.utc
+    if tz_name:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(tz_name)
+        except Exception:  # noqa
+            raise UserException(f"Unknown time_zone '{tz_name}' in the range filter.")
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(tz)
+
+    pos = 0
+    dt = now
+    for m in _DATE_MATH_RE.finditer(expr):
+        if m.start() != pos:
+            raise UserException(f"Unsupported date math expression: '{value}'.")
+        pos = m.end()
+        if m.group(4):  # zaokrouhlení
+            u = m.group(4)
+            if u == "y":
+                dt = dt.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+            elif u == "M":
+                dt = dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            elif u == "w":
+                dt = (dt - timedelta(days=dt.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+            elif u == "d":
+                dt = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            elif u in ("h", "H"):
+                dt = dt.replace(minute=0, second=0, microsecond=0)
+            elif u == "m":
+                dt = dt.replace(second=0, microsecond=0)
+            elif u == "s":
+                dt = dt.replace(microsecond=0)
+            dt = dt.replace(tzinfo=None).replace(tzinfo=tz)  # znovu přiřadit zónu (změna času)
+            continue
+        sign = 1 if m.group(1) == "+" else -1
+        n, u = int(m.group(2)) * sign, m.group(3)
+        if u in ("h", "H", "m", "s"):
+            # absolutní posun (v UTC) – správně i přes změnu letního času
+            sec = {"h": 3600, "H": 3600, "m": 60, "s": 1}[u] * n
+            dt = (dt.astimezone(timezone.utc) + timedelta(seconds=sec)).astimezone(tz)
+        else:
+            # kalendářní posun v místním čase
+            naive = dt.replace(tzinfo=None)
+            if u == "d":
+                naive += timedelta(days=n)
+            elif u == "w":
+                naive += timedelta(weeks=n)
+            else:
+                months = n * (12 if u == "y" else 1)
+                y, mo = divmod(naive.month - 1 + months, 12)
+                import calendar
+                year, month = naive.year + y, mo + 1
+                day = min(naive.day, calendar.monthrange(year, month)[1])
+                naive = naive.replace(year=year, month=month, day=day)
+            dt = naive.replace(tzinfo=tz)
+    if pos != len(expr):
+        raise UserException(f"Unsupported date math expression: '{value}'.")
+    return dt.replace(tzinfo=None, microsecond=0).isoformat()
+
+
+def resolve_relative_range(query, field="@timestamp", now_utc=None):
+    """V kopii dotazu nahradí relativní hranice rozsahu pevnými daty. Vrací (dotaz, popis změny nebo None)."""
+    q = copy.deepcopy(query)
+    rng = _find_range(q, field)
+    if not rng:
+        return q, None
+    tz_name = rng.get("time_zone")
+    changes = []
+    for k in ("gte", "gt", "lte", "lt"):
+        v = rng.get(k)
+        if isinstance(v, str) and v.strip().lower().startswith("now"):
+            rng[k] = resolve_date_math(v, tz_name, now_utc)
+            changes.append(f"{k}: {v} -> {rng[k]}")
+    return q, (", ".join(changes) + f" (time_zone {tz_name or 'UTC'})") if changes else None
+
+
 def split_time_windows(query, window_minutes, field="@timestamp"):
     """Vrátí seznam dotazů – jeden na každý časový úsek. Hranice se nepřekrývají."""
     from datetime import timedelta
@@ -234,8 +328,8 @@ def split_time_windows(query, window_minutes, field="@timestamp"):
     try:
         d_from, d_to = _parse_dt(start), _parse_dt(end)
     except (TypeError, ValueError):
-        raise UserException(f"Parallel mode needs absolute dates in the '{field}' range "
-                            f"(got gte={start}, {end_key}={end}).")
+        raise UserException(f"Parallel mode needs absolute dates or 'now'-based date math in the '{field}' "
+                            f"range (got gte={start}, {end_key}={end}).")
     if d_to <= d_from:
         raise UserException("Range end must be after range start.")
 
@@ -274,7 +368,7 @@ def extract_window_worker(window_label, client_cfg, index_name, query, page_size
             return
         client = make_client(client_cfg)
         buf = io.StringIO()
-        wr = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
+        wr = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore", lineterminator="\n")
         for doc in client.extract_data(index_name, q, page_size):
             for k in doc.keys() - known:
                 unknown[k] = unknown.get(k, 0) + 1
@@ -859,6 +953,11 @@ class Component(ComponentBase):
     def extract_parallel(self, client, index_name, query, scroll_size, state_columns,
                          out_path, n_workers, settings):
         """Paralelní stahování po časových úsecích, zápis do souborů po max. max_part_bytes."""
+        # 0) Relativní rozsah (now-25h …) převést jednou na pevná data – všechny úseky i kontrola
+        #    počtů pak pracují se stejným rozsahem
+        query, resolved = resolve_relative_range(query)
+        if resolved:
+            logging.info(f"Relative range resolved: {resolved}")
         write_header = bool(settings.get(KEY_PARALLEL_HEADERS, False))
         sample_size = int(settings.get(KEY_PARALLEL_SAMPLE, 1000))
         max_bytes = int(settings.get(KEY_PARALLEL_MAX_BYTES, DEFAULT_MAX_PART_BYTES) or 0)
@@ -919,7 +1018,7 @@ class Component(ComponentBase):
         if write_header:
             import io
             hb = io.StringIO()
-            csv.DictWriter(hb, fieldnames=columns).writeheader()
+            csv.DictWriter(hb, fieldnames=columns, lineterminator="\n").writeheader()
             header_bytes = hb.getvalue().encode("utf-8")
         writer = RotatingPartWriter(out_path, suffix, header_bytes, max_bytes,
                                     single_file=None if sliced else out_path)

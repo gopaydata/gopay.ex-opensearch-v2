@@ -195,7 +195,7 @@ With parallel extraction enabled, the output is still **one table with the same 
 
 **Requirements**
 
-- `request_body` must contain an absolute range filter on `@timestamp` (e.g. `"gte": "2026-10-01T00:00:00", "lt": "2026-10-06T00:00:00"`). Relative values such as `now-1d` are not supported in parallel mode. Using `lt` (not `lte`) for the end of the range is recommended, so consecutive runs do not overlap.
+- `request_body` must contain a range filter on `@timestamp`: either absolute dates (e.g. `"gte": "2026-10-01T00:00:00", "lt": "2026-10-06T00:00:00"`) or relative date math based on `now` (e.g. `"gte": "now-25h", "lte": "now"`, `now-1d/d`; units `y M w d h m s`, rounding `/d`, `/h` …). Relative values are converted to fixed dates **once at the start of the job** in the range's `time_zone` (UTC if not set) and logged (`Relative range resolved: …`), so all windows and the count check use exactly the same range. For absolute ranges, using `lt` (not `lte`) for the end is recommended, so consecutive runs do not overlap.
 - Output columns must be known before the download. They are taken from the state file (columns of previous runs), the optional `columns` list and a sample of documents (`sample_size`). Limiting fields with `_source` makes the columns stable.
 
 **Parameters**

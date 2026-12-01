@@ -120,7 +120,7 @@
         },
         "parallel": {
             "title": "Parallel Extraction (optional)",
-            "description": "Download the time range defined in the query in several parallel processes. Faster for large ranges. Requires an absolute range filter on <code>@timestamp</code> in the query (e.g. <code>gte</code> 2026-10-01T00:00:00, <code>lt</code> 2026-10-06T00:00:00). With <b>Worker Processes = 1</b> the component works exactly as before. The output is still one table with the same structure.",
+            "description": "Download the time range defined in the query in several parallel downloads. Faster for large ranges. Requires a range filter on <code>@timestamp</code> in the query – absolute dates (e.g. <code>gte</code> 2026-10-01T00:00:00, <code>lt</code> 2026-10-06T00:00:00) or relative ones (e.g. <code>gte</code> now-25h, <code>lte</code> now); relative values are converted to fixed dates once at the start of the job. With <b>Worker Processes = 1</b> the component works exactly as before. The output is still one table with the same structure.",
             "type": "object",
             "propertyOrder": 350,
             "options": {

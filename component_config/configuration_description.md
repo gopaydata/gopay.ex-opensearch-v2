@@ -106,7 +106,7 @@ The daily counts are calculated over the whole index; additional filters from `r
 
 Splits the time range of the query into windows and downloads them in several processes at once. **With `workers` = 1 (default) or without the `parallel` section the component works exactly as before.** The output is one table with the same name and structure as without parallel extraction.
 
-Requirements: `request_body` must contain an absolute range filter on `@timestamp` (e.g. `"gte": "2026-10-01T00:00:00", "lt": "2026-10-06T00:00:00"`). Relative dates such as `now-1d` are not supported in parallel mode.
+Requirements: `request_body` must contain a range filter on `@timestamp` – absolute dates (e.g. `"gte": "2026-10-01T00:00:00", "lt": "2026-10-06T00:00:00"`) or relative date math based on `now` (e.g. `"gte": "now-25h", "lte": "now"`, `now-1d/d`). Relative values are converted to fixed dates once at the start of the job (in the range's `time_zone`, UTC if not set), so all windows and the count check use the same range. The default query generated from `time_window_minutes` works as well.
 
 - **Worker Processes** (`parallel.workers`) - number of parallel downloads, default `1` (disabled). Recommended 2–4 in Keboola;
 - **Time Window per Task** (`parallel.window_minutes`) - length of one window, default `60`;

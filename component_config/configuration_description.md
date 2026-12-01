@@ -108,8 +108,9 @@ Splits the time range of the query into windows and downloads them in several pr
 
 Requirements: `request_body` must contain an absolute range filter on `@timestamp` (e.g. `"gte": "2026-10-01T00:00:00", "lt": "2026-10-06T00:00:00"`). Relative dates such as `now-1d` are not supported in parallel mode.
 
-- **Worker Processes** (`parallel.workers`) - number of processes, default `1` (disabled). Recommended 2–4 in Keboola;
+- **Worker Processes** (`parallel.workers`) - number of parallel downloads, default `1` (disabled). Recommended 2–4 in Keboola;
 - **Time Window per Task** (`parallel.window_minutes`) - length of one window, default `60`;
+- **Parallel Backend** (`parallel.backend`) - `auto` (default: threads in Keboola, processes locally), `thread` or `process`. Threads share one Python process and fit into the Keboola memory limit; processes need ~50–70 MB each;
 - **Verify Document Counts** (`parallel.verify_counts`) - compare each window with the exact OpenSearch count, default `true`;
 - **Fail on Count Mismatch** (`parallel.fail_on_count_mismatch`) - fail the job on a mismatch, default `true`;
 - **New Columns During Extraction** (`parallel.on_new_columns`) - `fail` (default) or `ignore`;

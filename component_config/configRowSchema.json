@@ -129,7 +129,7 @@
             "properties": {
                 "workers": {
                     "title": "Worker Processes",
-                    "description": "Number of parallel download processes. 1 = parallel extraction disabled (default, original behaviour). Recommended 2–4 in Keboola; each process holds one page of documents in memory.",
+                    "description": "Number of parallel downloads. 1 = parallel extraction disabled (default, original behaviour). Recommended 2–4 in Keboola.",
                     "type": "integer",
                     "default": 1,
                     "minimum": 1,
@@ -143,6 +143,25 @@
                     "default": 60,
                     "minimum": 1,
                     "propertyOrder": 20
+                },
+                "backend": {
+                    "title": "Parallel Backend",
+                    "description": "<b>auto</b> (default) = threads in Keboola, processes when running locally. <b>thread</b> = all downloads share one Python process – low memory, suitable for the 256 MB Keboola limit. <b>process</b> = separate processes – faster for CPU-heavy data, but each needs ~50–70 MB of memory.",
+                    "type": "string",
+                    "enum": [
+                        "auto",
+                        "thread",
+                        "process"
+                    ],
+                    "default": "auto",
+                    "options": {
+                        "enum_titles": [
+                            "Auto (recommended)",
+                            "Threads",
+                            "Processes"
+                        ]
+                    },
+                    "propertyOrder": 25
                 },
                 "verify_counts": {
                     "title": "Verify Document Counts",

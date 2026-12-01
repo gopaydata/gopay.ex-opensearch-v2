@@ -89,6 +89,7 @@ KEY_PARALLEL_VERIFY = "verify_counts"          # True = po každém úseku porov
 KEY_PARALLEL_FAIL_MISMATCH = "fail_on_count_mismatch"  # True = při nesouladu skončit chybou
 KEY_TIMEOUT = "timeout_seconds"
 KEY_HTTP_COMPRESS = "http_compress"
+KEY_PARALLEL_BACKEND = "backend"  # "auto" (Keboola = vlákna, lokálně = procesy) | "thread" | "process"
 KEY_PROGRESS_LOG = "progress_log_every"  # průběžný výpis po N dokumentech; 0 = vypnuto
 DEFAULT_PROGRESS_LOG = 100000
 
@@ -177,7 +178,35 @@ def make_client(cfg: dict) -> FastOpenSearchClient:
 #    => počet souborů ~ celková velikost / 2 GB, ne počet procesů ani úseků
 # ---------------------------------------------------------------------------
 _WORKER_QUEUE = None
-CHUNK_BYTES = 8 * 1024 * 1024  # velikost dávky posílané hlavnímu procesu
+CHUNK_BYTES = 1024 * 1024  # velikost dávky posílané zapisovači (malá kvůli paměti v Keboole)
+
+
+class _Stopped(Exception):
+    """Hlavní proces/vlákno ukončilo stahování (chyba jinde) – worker má skončit."""
+
+
+def _put(q, item, stop=None):
+    """put do fronty; u vláken s pravidelnou kontrolou, zda se nemá skončit (aby nic nezůstalo viset)."""
+    if stop is None:
+        q.put(item)
+        return
+    import queue as queue_mod
+    while True:
+        try:
+            q.put(item, timeout=1)
+            return
+        except queue_mod.Full:
+            if stop.is_set():
+                raise _Stopped()
+
+
+def memory_info():
+    """' (memory N MB)' podle RSS procesu, pokud je k dispozici psutil."""
+    try:
+        import psutil
+        return f" (memory {psutil.Process().memory_info().rss / 1024 / 1024:.0f} MB)"
+    except Exception:  # noqa
+        return ""
 
 
 def _init_worker(queue):
@@ -229,16 +258,20 @@ def split_time_windows(query, window_minutes, field="@timestamp"):
     return windows
 
 
-def extract_window_worker(window_label, client_cfg, index_name, query, page_size, columns, verify=True):
+def extract_window_worker(window_label, client_cfg, index_name, query, page_size, columns, verify=True,
+                          out_queue=None, stop=None):
     """Stáhne jeden časový úsek a posílá CSV řádky (bytes) do fronty hlavního procesu."""
     import io
     q = copy.deepcopy(query)
     q["size"] = page_size
     q.setdefault("sort", ["_doc"])
+    q_out = out_queue if out_queue is not None else _WORKER_QUEUE
     known = set(columns)
     unknown = {}
     doc_count = 0
     try:
+        if stop is not None and stop.is_set():
+            return
         client = make_client(client_cfg)
         buf = io.StringIO()
         wr = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
@@ -248,19 +281,24 @@ def extract_window_worker(window_label, client_cfg, index_name, query, page_size
             wr.writerow(doc)
             doc_count += 1
             if buf.tell() >= CHUNK_BYTES:
-                _WORKER_QUEUE.put(("data", buf.getvalue().encode("utf-8")))
+                _put(q_out, ("data", buf.getvalue().encode("utf-8")), stop)
                 buf.seek(0)
                 buf.truncate()
         if buf.tell():
-            _WORKER_QUEUE.put(("data", buf.getvalue().encode("utf-8")))
+            _put(q_out, ("data", buf.getvalue().encode("utf-8")), stop)
         expected = None
         if verify:
             # kolik dokumentů má úsek podle OpenSearch (stejný filtr, přesný počet)
             expected = int(client.count(index=index_name, body={"query": q["query"]})["count"])
-        _WORKER_QUEUE.put(("done", window_label, doc_count, unknown, expected))
+        _put(q_out, ("done", window_label, doc_count, unknown, expected), stop)
+    except _Stopped:
+        return
     except Exception as e:  # noqa
         import traceback
-        _WORKER_QUEUE.put(("error", window_label, f"{e}\n{traceback.format_exc()}"))
+        try:
+            _put(q_out, ("error", window_label, f"{e}\n{traceback.format_exc()}"), stop)
+        except _Stopped:
+            return
 
 
 class RotatingPartWriter:
@@ -757,7 +795,7 @@ class Component(ComponentBase):
                         if progress_every and doc_count % progress_every == 0:
                             logging.info(
                                 f"Downloaded {doc_count} "
-                                f"documents so far..."
+                                f"documents so far...{memory_info()}"
                             )
 
                     wr.writeheader()
@@ -892,15 +930,34 @@ class Component(ComponentBase):
         done = 0
         progress_every = getattr(self, "_progress_every", DEFAULT_PROGRESS_LOG)
         next_log = progress_every
-        # "spawn" i na Linuxu (Keboola): čisté procesy bez zděděných vláken (SSH tunel, logging)
-        ctx = multiprocessing.get_context("spawn")
-        queue = ctx.Queue(maxsize=n_workers * 4)
-        pool = ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx, initializer=_init_worker,
-                                   initargs=(queue,))
+        backend = str(settings.get(KEY_PARALLEL_BACKEND, "auto")).lower()
+        if backend not in ("auto", "thread", "process"):
+            raise UserException("parallel.backend must be one of: auto, thread, process.")
+        if backend == "auto":
+            # v Keboole vlákna (malý paměťový limit – jedna kopie Pythonu), lokálně procesy
+            backend = "thread" if os.environ.get("KBC_PROJECTID") else "process"
+        logging.info(f"Parallel backend: {backend}.")
+
+        stop = None
+        if backend == "thread":
+            import queue as queue_mod
+            import threading
+            from concurrent.futures import ThreadPoolExecutor
+            stop = threading.Event()
+            queue = queue_mod.Queue(maxsize=n_workers * 2)
+            pool = ThreadPoolExecutor(max_workers=n_workers)
+            extra = {"out_queue": queue, "stop": stop}
+        else:
+            # "spawn" i na Linuxu: čisté procesy bez zděděných vláken (SSH tunel, logging)
+            ctx = multiprocessing.get_context("spawn")
+            queue = ctx.Queue(maxsize=n_workers * 2)
+            pool = ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx, initializer=_init_worker,
+                                       initargs=(queue,))
+            extra = {}
         failed = True
         try:
             futures = [pool.submit(extract_window_worker, label, self.client_cfg, index_name,
-                                   q, page_size, columns, verify) for label, q in windows]
+                                   q, page_size, columns, verify, **extra) for label, q in windows]
             while done < len(windows):
                 try:
                     msg = queue.get(timeout=30)
@@ -922,22 +979,26 @@ class Component(ComponentBase):
                     for k, v in unk.items():
                         unknown[k] = unknown.get(k, 0) + v
                     logging.info(f"Window {label} finished ({cnt} docs) – {done}/{len(windows)} windows, "
-                                 f"{total} docs, {writer.file_no} file(s).")
+                                 f"{total} docs, {writer.file_no} file(s).{memory_info()}")
                 elif kind == "error":
                     for fut in futures:
                         fut.cancel()
                     raise UserException(f"Extraction of window {msg[1]} failed: {msg[2]}")
                 if progress_every and total >= next_log:
-                    logging.info(f"Downloaded {total} documents so far...")
+                    logging.info(f"Downloaded {total} documents so far...{memory_info()}")
                     next_log = (total // progress_every + 1) * progress_every
             failed = False
         finally:
             writer.close()
             if failed:
                 # procesy mohou čekat na plnou frontu – ukončit je natvrdo
-                for proc in list(getattr(pool, "_processes", {}).values()):
-                    proc.terminate()
-                pool.shutdown(wait=False, cancel_futures=True)
+                if stop is not None:
+                    stop.set()
+                    pool.shutdown(wait=True, cancel_futures=True)
+                else:
+                    for proc in list(getattr(pool, "_processes", {}).values()):
+                        proc.terminate()
+                    pool.shutdown(wait=False, cancel_futures=True)
             else:
                 pool.shutdown(wait=True)
 

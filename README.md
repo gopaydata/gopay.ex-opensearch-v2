@@ -204,6 +204,7 @@ With parallel extraction enabled, the output is still **one table with the same 
 |---|---|---|
 | `workers` | `1` | Number of parallel processes. `1` = parallel extraction disabled. Recommended 2–4 in Keboola. |
 | `window_minutes` | `60` | Length of one time window. Smaller windows balance the load better. |
+| `backend` | `auto` | `auto` = threads in Keboola, processes locally; `thread` = all downloads in one Python process (low memory); `process` = separate processes (each ~50–70 MB). |
 | `verify_counts` | `true` | After each window, compare the number of downloaded documents with the exact `count` in OpenSearch (same filter). |
 | `fail_on_count_mismatch` | `true` | Fail the job if a window does not match, so incomplete data are not loaded as a successful run. The log lists the windows to download again. |
 | `on_new_columns` | `fail` | A column not known before the download: `fail` = the job fails and the column is saved to the state (the next run includes it); `ignore` = the column is skipped with a warning. |
@@ -232,7 +233,7 @@ Example:
 }
 ```
 
-**Memory:** each process holds one page of documents (`size` in `request_body`) and the main process a small write buffer. Memory usage therefore grows with `workers × size`, not with the amount of data. If the job runs out of memory, lower `workers` or `size`.
+**Memory:** in Keboola (default `auto` → `thread`) all downloads run in one Python process, so memory usage is close to the standard mode: each download holds one page of documents (`size` in `request_body`) plus a small write buffer. Memory grows with `workers × size`, not with the amount of data. With the default 256 MB limit, keep `size` around 1000–2000 and `workers` 2–4. The `process` backend needs ~50–70 MB per process and does not fit into 256 MB with more than one or two workers. Progress messages include the current memory usage.
 
 At the end of the run, the log contains a per-day summary of the count check (expected vs. downloaded documents).
 

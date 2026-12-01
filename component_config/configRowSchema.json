@@ -37,6 +37,14 @@
             "default": 1000,
             "propertyOrder": 220
         },
+        "progress_log_every": {
+            "title": "Progress Log Interval",
+            "description": "Log the number of downloaded documents after every N documents. 0 = no progress messages. Default: 100000",
+            "type": "integer",
+            "default": 100000,
+            "minimum": 0,
+            "propertyOrder": 230
+        },
         "time_window_minutes": {
             "title": "Time Window (Minutes)",
             "description": "Specifies the default time window in minutes for generated range query if custom query is not provided.",

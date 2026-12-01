@@ -123,6 +123,10 @@ An example of specifying a request body may be shown by using the `_source` para
 }
 ```
 
+### Progress Log Interval (`progress_log_every`)
+
+The component logs the number of downloaded documents after every N documents (both in standard and parallel mode). `0` turns the progress messages off. The default value is `100000`; earlier versions logged after every 1000 documents.
+
 ### Output Table Name (`storage_table`)
 
 Name of the output table, under which the downloaded index will be stored in Keboola storage.

@@ -89,6 +89,8 @@ KEY_PARALLEL_VERIFY = "verify_counts"          # True = po každém úseku porov
 KEY_PARALLEL_FAIL_MISMATCH = "fail_on_count_mismatch"  # True = při nesouladu skončit chybou
 KEY_TIMEOUT = "timeout_seconds"
 KEY_HTTP_COMPRESS = "http_compress"
+KEY_PROGRESS_LOG = "progress_log_every"  # průběžný výpis po N dokumentech; 0 = vypnuto
+DEFAULT_PROGRESS_LOG = 100000
 
 csv.field_size_limit(10 * 1024 * 1024)
 
@@ -704,6 +706,11 @@ class Component(ComponentBase):
         logging.info(f"Import start: {import_started_at.strftime('%d.%m.%Y %H:%M:%S')}")
         daily_table = None
         unknown = {}
+        try:
+            progress_every = max(int(params.get(KEY_PROGRESS_LOG, DEFAULT_PROGRESS_LOG) or 0), 0)
+        except (TypeError, ValueError):
+            raise UserException(f"{KEY_PROGRESS_LOG} must be an integer (0 = off).")
+        self._progress_every = progress_every
         parallel_settings = params.get(KEY_PARALLEL, {}) or {}
         n_slices = int(parallel_settings.get(KEY_PARALLEL_WORKERS,
                                              parallel_settings.get(KEY_PARALLEL_SLICES, 1)) or 1)
@@ -746,11 +753,12 @@ class Component(ComponentBase):
                         doc_count += 1
 
                         if doc_count % 1000 == 0:
+                            gc.collect()  # beze změny oproti původní verzi (paměť)
+                        if progress_every and doc_count % progress_every == 0:
                             logging.info(
                                 f"Downloaded {doc_count} "
                                 f"documents so far..."
                             )
-                            gc.collect()
 
                     wr.writeheader()
                 final_columns = wr.fieldnames
@@ -882,7 +890,8 @@ class Component(ComponentBase):
         unknown = {}
         checks = []
         done = 0
-        next_log = 500000
+        progress_every = getattr(self, "_progress_every", DEFAULT_PROGRESS_LOG)
+        next_log = progress_every
         # "spawn" i na Linuxu (Keboola): čisté procesy bez zděděných vláken (SSH tunel, logging)
         ctx = multiprocessing.get_context("spawn")
         queue = ctx.Queue(maxsize=n_workers * 4)
@@ -918,9 +927,9 @@ class Component(ComponentBase):
                     for fut in futures:
                         fut.cancel()
                     raise UserException(f"Extraction of window {msg[1]} failed: {msg[2]}")
-                if total >= next_log:
+                if progress_every and total >= next_log:
                     logging.info(f"Downloaded {total} documents so far...")
-                    next_log += 500000
+                    next_log = (total // progress_every + 1) * progress_every
             failed = False
         finally:
             writer.close()

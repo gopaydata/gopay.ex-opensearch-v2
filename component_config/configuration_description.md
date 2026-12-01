@@ -80,6 +80,10 @@ Specifies the maximum number of documents per batch if not specified directly in
 
 Specifies how many documents to retrieve per scroll batch. Default is `1000`. This is useful for controlling memory usage when working with large datasets.
 
+### Progress Log Interval (`progress_log_every`) *(optional)*
+
+Logs the number of downloaded documents after every N documents. `0` turns the progress messages off. Default is `100000` (earlier versions logged after every 1000 documents).
+
 ### Time Window (Minutes) (`time_window_minutes`) *(optional)*
 
 Specifies the default time window in minutes for a generated range query, if a custom query (`request_body`) is not provided. Default is `5` minutes.

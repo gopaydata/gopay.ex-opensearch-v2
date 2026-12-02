@@ -1049,26 +1049,39 @@ class Component(ComponentBase):
             backend = "thread" if os.environ.get("KBC_PROJECTID") else "process"
         logging.info(f"Parallel backend: {backend}.")
 
-        stop = None
-        if backend == "thread":
-            import queue as queue_mod
-            import threading
-            from concurrent.futures import ThreadPoolExecutor
-            stop = threading.Event()
-            queue = queue_mod.Queue(maxsize=n_workers * 2)
-            pool = ThreadPoolExecutor(max_workers=n_workers)
-            extra = {"out_queue": queue, "stop": stop}
-        else:
+        def create_pool(kind):
+            if kind == "thread":
+                import queue as queue_mod
+                import threading
+                from concurrent.futures import ThreadPoolExecutor
+                ev = threading.Event()
+                qu = queue_mod.Queue(maxsize=n_workers * 2)
+                return ThreadPoolExecutor(max_workers=n_workers), qu, ev, {"out_queue": qu, "stop": ev}
             # "spawn" i na Linuxu: čisté procesy bez zděděných vláken (SSH tunel, logging)
             ctx = multiprocessing.get_context("spawn")
-            queue = ctx.Queue(maxsize=n_workers * 2)
-            pool = ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx, initializer=_init_worker,
-                                       initargs=(queue,))
-            extra = {}
+            qu = ctx.Queue(maxsize=n_workers * 2)
+            return (ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx, initializer=_init_worker,
+                                        initargs=(qu,)), qu, None, {})
+
+        pool, queue, stop, extra = create_pool(backend)
+
+        def submit_all():
+            return [pool.submit(extract_window_worker, label, self.client_cfg, index_name,
+                                q, page_size, columns, verify, **extra) for label, q in windows]
+
         failed = True
         try:
-            futures = [pool.submit(extract_window_worker, label, self.client_cfg, index_name,
-                                   q, page_size, columns, verify, **extra) for label, q in windows]
+            try:
+                futures = submit_all()
+            except OSError as e:
+                if backend != "process":
+                    raise
+                # např. Windows + virtualenv: nový proces Pythonu nejde spustit -> vlákna
+                logging.warning(f"Cannot start worker processes ({e}); falling back to threads.")
+                pool.shutdown(wait=False, cancel_futures=True)
+                backend = "thread"
+                pool, queue, stop, extra = create_pool(backend)
+                futures = submit_all()
             while done < len(windows):
                 try:
                     msg = queue.get(timeout=30)

@@ -120,7 +120,7 @@
         },
         "parallel": {
             "title": "Parallel Extraction (optional)",
-            "description": "Download the time range defined in the query in several parallel downloads. Faster for large ranges. Requires a range filter on <code>@timestamp</code> in the query – absolute dates (e.g. <code>gte</code> 2026-10-01T00:00:00, <code>lt</code> 2026-10-06T00:00:00) or relative ones (e.g. <code>gte</code> now-25h, <code>lte</code> now); relative values are converted to fixed dates once at the start of the job. With <b>Worker Processes = 1</b> the component works exactly as before. The output is still one table with the same structure.",
+            "description": "Download the time range defined in the query in several parallel downloads. Faster for large ranges. Requires a range filter on @timestamp in the query – absolute dates (e.g. gte 2026-10-01T00:00:00, lt 2026-10-06T00:00:00) or relative ones (e.g. gte now-25h, lte now); relative values are converted to fixed dates once at the start of the job. With Worker Processes = 1 the component works exactly as before. The output is still one table with the same structure.",
             "type": "object",
             "propertyOrder": 350,
             "options": {
@@ -165,7 +165,7 @@
                 },
                 "verify_counts": {
                     "title": "Verify Document Counts",
-                    "description": "After each window, compare the number of downloaded documents with the exact count in OpenSearch (same filter). Default: true",
+                    "description": "After each window, compare the number of downloaded documents with the exact number of documents in OpenSearch at the moment the window download started (same filter). Default: true",
                     "type": "boolean",
                     "format": "checkbox",
                     "default": true,

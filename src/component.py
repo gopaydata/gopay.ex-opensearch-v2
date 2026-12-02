@@ -114,6 +114,11 @@ class FastOpenSearchClient(OpenSearchClient):
     def extract_data(self, index_name: str, query: dict, scroll_size: int = 1000):
         response = self.search(index=index_name, size=scroll_size, scroll="5m", body=query)
         scroll_id = response.get("_scroll_id")
+        # počet dokumentů ve snímku dat, se kterým scroll pracuje (jen s track_total_hits = přesný)
+        total = response.get("hits", {}).get("total")
+        if isinstance(total, dict):
+            total = total.get("value") if total.get("relation", "eq") == "eq" else None
+        self.last_snapshot_total = total
         # Scroll se ručně neruší (účet na to nemá právo -> 403); OpenSearch ho smaže sám po 5 min.
         while response["hits"]["hits"]:
             for r in self._process_response(response):
@@ -359,6 +364,8 @@ def extract_window_worker(window_label, client_cfg, index_name, query, page_size
     q = copy.deepcopy(query)
     q["size"] = page_size
     q.setdefault("sort", ["_doc"])
+    if verify:
+        q["track_total_hits"] = True  # přesný počet ve snímku scrollu pro kontrolu počtů
     q_out = out_queue if out_queue is not None else _WORKER_QUEUE
     known = set(columns)
     unknown = {}
@@ -382,8 +389,13 @@ def extract_window_worker(window_label, client_cfg, index_name, query, page_size
             _put(q_out, ("data", buf.getvalue().encode("utf-8")), stop)
         expected = None
         if verify:
-            # kolik dokumentů má úsek podle OpenSearch (stejný filtr, přesný počet)
-            expected = int(client.count(index=index_name, body={"query": q["query"]})["count"])
+            # Počet ze stejného snímku dat jako scroll – logy, které přibudou během běhu (úseky blízko "teď"),
+            # nezpůsobí falešný nesoulad. Bez přesného počtu ve snímku záložně samostatný count.
+            snapshot = getattr(client, "last_snapshot_total", None)
+            if snapshot is not None:
+                expected = int(snapshot)
+            else:
+                expected = int(client.count(index=index_name, body={"query": q["query"]})["count"])
         _put(q_out, ("done", window_label, doc_count, unknown, expected), stop)
     except _Stopped:
         return

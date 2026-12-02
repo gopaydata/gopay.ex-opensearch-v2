@@ -205,7 +205,7 @@ With parallel extraction enabled, the output is still **one table with the same 
 | `workers` | `1` | Number of parallel processes. `1` = parallel extraction disabled. Recommended 2–4 in Keboola. |
 | `window_minutes` | `60` | Length of one time window. Smaller windows balance the load better. |
 | `backend` | `auto` | `auto` = threads in Keboola, processes locally; `thread` = all downloads in one Python process (low memory); `process` = separate processes (each ~50–70 MB). |
-| `verify_counts` | `true` | After each window, compare the number of downloaded documents with the exact `count` in OpenSearch (same filter). |
+| `verify_counts` | `true` | After each window, compare the number of downloaded documents with the exact number of documents in the scroll snapshot (same filter, same moment). Documents arriving during the run (ranges up to `now`) do not cause a false mismatch. |
 | `fail_on_count_mismatch` | `true` | Fail the job if a window does not match, so incomplete data are not loaded as a successful run. The log lists the windows to download again. |
 | `on_new_columns` | `fail` | A column not known before the download: `fail` = the job fails and the column is saved to the state (the next run includes it); `ignore` = the column is skipped with a warning. |
 | `columns` | – | Optional list of output columns known in advance (flattened names). |
